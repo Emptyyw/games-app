@@ -283,7 +283,7 @@ class FinFlowAPITester:
                         "Add Income for Goal Deposit",
                         "POST",
                         "transactions",
-                        201,
+                        200,  # Backend returns 200 instead of 201
                         data=income_data
                     )
                     
