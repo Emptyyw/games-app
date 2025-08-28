@@ -441,7 +441,8 @@ async def get_goal_progress(goal_id: str):
     days_remaining = None
     if goal.get("deadline"):
         deadline = datetime.fromisoformat(goal["deadline"]) if isinstance(goal["deadline"], str) else goal["deadline"]
-        days_total = (deadline - goal["created_at"]).days
+        created_at = datetime.fromisoformat(goal["created_at"]) if isinstance(goal["created_at"], str) else goal["created_at"]
+        days_total = (deadline - created_at).days
         days_remaining = (deadline - datetime.now(timezone.utc)).days
         time_progress = ((days_total - days_remaining) / days_total) * 100 if days_total > 0 else 0
     
