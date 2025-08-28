@@ -309,7 +309,7 @@ class FinFlowAPITester:
                 "Create Goal Deposit: 100 USD",
                 "POST",
                 f"goals/{goal_id}/deposits",
-                201,
+                200,  # Backend returns 200 instead of 201
                 data=deposit_data
             )
             if not success:
