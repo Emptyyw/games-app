@@ -191,6 +191,170 @@ class FinFlowAPITester:
         )
         return success
 
+    def test_goals_endpoints(self):
+        """Test all goals-related endpoints"""
+        print("\n🎯 Testing Goals Endpoints")
+        
+        # Test getting goals (should be empty initially)
+        success, goals = self.run_test(
+            "Get Goals (Initial)",
+            "GET",
+            "goals",
+            200
+        )
+        if not success:
+            return False
+        
+        print(f"   Initial goals count: {len(goals)}")
+        
+        # Create a test goal as specified in the request
+        goal_data = {
+            "name": "Отпуск в Европе",
+            "target_amount": 1000.0,
+            "currency": "USD",
+            "deadline": (datetime.now(timezone.utc).replace(month=datetime.now().month + 6) if datetime.now().month <= 6 
+                        else datetime.now(timezone.utc).replace(year=datetime.now().year + 1, month=datetime.now().month - 6)).isoformat(),
+            "description": "Накопления на отпуск в Европе"
+        }
+        
+        success, created_goal = self.run_test(
+            "Create Goal: Отпуск в Европе",
+            "POST",
+            "goals",
+            201,
+            data=goal_data
+        )
+        if not success:
+            return False
+        
+        goal_id = created_goal.get('id')
+        print(f"   Created goal ID: {goal_id}")
+        
+        # Test getting specific goal
+        success, goal_details = self.run_test(
+            "Get Specific Goal",
+            "GET",
+            f"goals/{goal_id}",
+            200
+        )
+        if not success:
+            return False
+        
+        # Test goal progress (should be 0 initially)
+        success, progress = self.run_test(
+            "Get Goal Progress",
+            "GET",
+            f"goals/{goal_id}/progress",
+            200
+        )
+        if not success:
+            return False
+        
+        print(f"   Initial progress: {progress.get('progress_percentage', 0)}%")
+        print(f"   Current amount: {progress.get('current_amount', 0)}")
+        print(f"   Target amount: {progress.get('target_amount', 0)}")
+        
+        # Create a deposit to the goal (100 USD as specified)
+        if self.accounts:
+            # Find an account with sufficient balance or use the first one
+            deposit_account = self.accounts[0]  # Use first account
+            
+            # First, let's add some money to the account if needed
+            if deposit_account['balance'] < 100:
+                print(f"   Account balance too low ({deposit_account['balance']}), adding income transaction first...")
+                # Add income to account first
+                income_category = None
+                for cat in self.categories:
+                    if cat['type'] == 'income':
+                        income_category = cat
+                        break
+                
+                if income_category:
+                    income_data = {
+                        "amount": 200.0,
+                        "type": "income",
+                        "category_id": income_category['id'],
+                        "account_id": deposit_account['id'],
+                        "description": "Adding funds for goal deposit test",
+                        "date": datetime.now(timezone.utc).isoformat()
+                    }
+                    
+                    self.run_test(
+                        "Add Income for Goal Deposit",
+                        "POST",
+                        "transactions",
+                        201,
+                        data=income_data
+                    )
+                    
+                    # Refresh accounts to get updated balance
+                    success, updated_accounts = self.run_test(
+                        "Refresh Accounts",
+                        "GET",
+                        "accounts",
+                        200
+                    )
+                    if success:
+                        self.accounts = updated_accounts
+                        deposit_account = next(acc for acc in self.accounts if acc['id'] == deposit_account['id'])
+                        print(f"   Updated account balance: {deposit_account['balance']}")
+            
+            deposit_data = {
+                "amount": 100.0,
+                "account_id": deposit_account['id'],
+                "description": "Test deposit to goal"
+            }
+            
+            success, deposit_result = self.run_test(
+                "Create Goal Deposit: 100 USD",
+                "POST",
+                f"goals/{goal_id}/deposits",
+                201,
+                data=deposit_data
+            )
+            if not success:
+                return False
+            
+            print(f"   Created deposit ID: {deposit_result.get('id')}")
+            
+            # Test getting goal deposits
+            success, deposits = self.run_test(
+                "Get Goal Deposits",
+                "GET",
+                f"goals/{goal_id}/deposits",
+                200
+            )
+            if not success:
+                return False
+            
+            print(f"   Found {len(deposits)} deposits")
+            
+            # Test updated goal progress
+            success, updated_progress = self.run_test(
+                "Get Updated Goal Progress",
+                "GET",
+                f"goals/{goal_id}/progress",
+                200
+            )
+            if success:
+                print(f"   Updated progress: {updated_progress.get('progress_percentage', 0)}%")
+                print(f"   Current amount: {updated_progress.get('current_amount', 0)}")
+                print(f"   Remaining amount: {updated_progress.get('remaining_amount', 0)}")
+                print(f"   Recommended monthly: {updated_progress.get('recommended_monthly', 0)}")
+                print(f"   Status: {updated_progress.get('status', 'unknown')}")
+        
+        # Test getting all goals again (should have our created goal)
+        success, final_goals = self.run_test(
+            "Get Goals (Final)",
+            "GET",
+            "goals",
+            200
+        )
+        if success:
+            print(f"   Final goals count: {len(final_goals)}")
+        
+        return True
+
 def main():
     print("🚀 Starting FinFlow API Tests")
     print("=" * 50)
