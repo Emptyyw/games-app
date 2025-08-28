@@ -118,7 +118,6 @@ class GoalDeposit(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 class GoalDepositCreate(BaseModel):
-    goal_id: str
     amount: float
     account_id: str
     description: Optional[str] = None
