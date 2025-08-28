@@ -397,6 +397,11 @@ def main():
     tester.test_monthly_analytics()
     tester.test_category_analytics()
     
+    # Test Goals API endpoints
+    print("\n🎯 Testing Goals API")
+    if not tester.test_goals_endpoints():
+        print("❌ Goals API tests failed")
+    
     # Print final results
     print("\n" + "=" * 50)
     print(f"📊 Final Results: {tester.tests_passed}/{tester.tests_run} tests passed")
