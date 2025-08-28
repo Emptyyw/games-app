@@ -352,6 +352,122 @@ async def get_category_stats(year: int = None, month: int = None):
     
     return result
 
+# Goals routes
+@api_router.get("/goals", response_model=List[Goal])
+async def get_goals():
+    goals = await db.goals.find().to_list(1000)
+    return [Goal(**parse_from_mongo(goal)) for goal in goals]
+
+@api_router.post("/goals", response_model=Goal)
+async def create_goal(goal: GoalCreate):
+    goal_obj = Goal(**goal.dict())
+    await db.goals.insert_one(prepare_for_mongo(goal_obj.dict()))
+    return goal_obj
+
+@api_router.get("/goals/{goal_id}", response_model=Goal)
+async def get_goal(goal_id: str):
+    goal = await db.goals.find_one({"id": goal_id})
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    return Goal(**parse_from_mongo(goal))
+
+@api_router.delete("/goals/{goal_id}")
+async def delete_goal(goal_id: str):
+    goal = await db.goals.find_one({"id": goal_id})
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    
+    # Also delete all deposits for this goal
+    await db.goal_deposits.delete_many({"goal_id": goal_id})
+    await db.goals.delete_one({"id": goal_id})
+    return {"message": "Goal deleted"}
+
+# Goal deposits routes
+@api_router.post("/goals/{goal_id}/deposits", response_model=GoalDeposit)
+async def create_goal_deposit(goal_id: str, deposit: GoalDepositCreate):
+    # Verify goal exists
+    goal = await db.goals.find_one({"id": goal_id})
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    
+    # Verify account exists
+    account = await db.accounts.find_one({"id": deposit.account_id})
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    
+    # Check if account has sufficient funds
+    if account["balance"] < deposit.amount:
+        raise HTTPException(status_code=400, detail="Insufficient funds in account")
+    
+    # Create deposit
+    deposit_data = deposit.dict()
+    deposit_data["goal_id"] = goal_id
+    deposit_obj = GoalDeposit(**deposit_data)
+    await db.goal_deposits.insert_one(prepare_for_mongo(deposit_obj.dict()))
+    
+    # Update goal current amount
+    await db.goals.update_one(
+        {"id": goal_id},
+        {"$inc": {"current_amount": deposit.amount}}
+    )
+    
+    # Update account balance
+    await db.accounts.update_one(
+        {"id": deposit.account_id},
+        {"$inc": {"balance": -deposit.amount}}
+    )
+    
+    return deposit_obj
+
+@api_router.get("/goals/{goal_id}/deposits", response_model=List[GoalDeposit])
+async def get_goal_deposits(goal_id: str):
+    deposits = await db.goal_deposits.find({"goal_id": goal_id}).sort("created_at", -1).to_list(1000)
+    return [GoalDeposit(**parse_from_mongo(deposit)) for deposit in deposits]
+
+@api_router.get("/goals/{goal_id}/progress")
+async def get_goal_progress(goal_id: str):
+    goal = await db.goals.find_one({"id": goal_id})
+    if not goal:
+        raise HTTPException(status_code=404, detail="Goal not found")
+    
+    deposits = await db.goal_deposits.find({"goal_id": goal_id}).to_list(1000)
+    
+    total_deposits = sum(d["amount"] for d in deposits)
+    target_amount = goal["target_amount"]
+    progress_percentage = min((total_deposits / target_amount) * 100, 100) if target_amount > 0 else 0
+    
+    # Calculate time-based progress if deadline exists
+    time_progress = None
+    days_remaining = None
+    if goal.get("deadline"):
+        deadline = datetime.fromisoformat(goal["deadline"]) if isinstance(goal["deadline"], str) else goal["deadline"]
+        days_total = (deadline - goal["created_at"]).days
+        days_remaining = (deadline - datetime.now(timezone.utc)).days
+        time_progress = ((days_total - days_remaining) / days_total) * 100 if days_total > 0 else 0
+    
+    # Calculate recommended weekly/monthly savings
+    recommended_weekly = 0
+    recommended_monthly = 0
+    if days_remaining and days_remaining > 0:
+        remaining_amount = target_amount - total_deposits
+        if remaining_amount > 0:
+            recommended_weekly = remaining_amount / (days_remaining / 7)
+            recommended_monthly = remaining_amount / (days_remaining / 30)
+    
+    return {
+        "goal_id": goal_id,
+        "target_amount": target_amount,
+        "current_amount": total_deposits,
+        "remaining_amount": target_amount - total_deposits,
+        "progress_percentage": round(progress_percentage, 1),
+        "time_progress": round(time_progress, 1) if time_progress is not None else None,
+        "days_remaining": days_remaining,
+        "deposits_count": len(deposits),
+        "recommended_weekly": round(recommended_weekly, 2),
+        "recommended_monthly": round(recommended_monthly, 2),
+        "status": "completed" if progress_percentage >= 100 else "on_track" if time_progress is None or progress_percentage >= time_progress else "behind"
+    }
+
 # Basic routes
 @api_router.get("/")
 async def root():
