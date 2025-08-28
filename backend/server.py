@@ -92,6 +92,37 @@ class MonthlyStats(BaseModel):
     daily_average: float
     transactions_count: int
 
+class Goal(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    name: str
+    target_amount: float
+    current_amount: float = 0.0
+    currency: Currency = Currency.RUB
+    deadline: Optional[datetime] = None
+    description: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class GoalCreate(BaseModel):
+    name: str
+    target_amount: float
+    currency: Currency = Currency.RUB
+    deadline: Optional[datetime] = None
+    description: Optional[str] = None
+
+class GoalDeposit(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    goal_id: str
+    amount: float
+    account_id: str
+    description: Optional[str] = None
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+class GoalDepositCreate(BaseModel):
+    goal_id: str
+    amount: float
+    account_id: str
+    description: Optional[str] = None
+
 # Helper functions
 def prepare_for_mongo(data: dict) -> dict:
     """Prepare data for MongoDB storage"""
